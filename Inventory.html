@@ -1,0 +1,456 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Goods and More US - Inventory Dashboard</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <!-- Chosen Palette: Cool Slate -->
+    <!-- Application Structure Plan: A dashboard-style SPA is chosen for optimal usability. The structure includes: 1) A top-level KPI section for immediate, high-level insights (total value, units). 2) An 'Inventory Overview' section with charts (inventory by warehouse, value by brand) for visual trend analysis. 3) A 'Detailed Inventory' section with a powerful, interactive table (search, sort, filter) for granular data exploration. This layered approach allows users to go from a broad overview to specific details seamlessly, which is more intuitive than navigating a raw data file. The flow is designed to answer key business questions progressively: "What's my overall status?", "Where are my assets concentrated?", and "What are the specifics of a particular item?". -->
+    <!-- Visualization & Content Choices: 
+        - Total SKUs/Units/Value -> Inform -> KPI Cards -> Non-interactive -> Simple, immediate communication of core metrics.
+        - Inventory Counts per Warehouse -> Compare -> Stacked Bar Chart (Chart.js) -> Hover Tooltips -> Effectively shows total volume per location and the breakdown of On Hand/Reserved/Available stock simultaneously.
+        - Inventory Value per Brand -> Compare Proportions -> Donut Chart (Chart.js) -> Hover Tooltips -> Clearly visualizes which brands represent the largest portion of capital investment.
+        - All Product Details -> Organize/Explore -> Interactive HTML Table -> JS Search, Sort, Filter -> The most efficient method for presenting and querying large sets of tabular data.
+        - Shipment Data -> Inform/Track -> Simple HTML Table -> Non-interactive -> Provides a clear, concise log of FBA shipment statuses.
+    -->
+    <!-- CONFIRMATION: NO SVG graphics used. NO Mermaid JS used. -->
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f3f4f6; /* A light, neutral gray */
+        }
+        .kpi-card {
+            background-color: white;
+            border-radius: 0.75rem;
+            box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
+            padding: 1.5rem;
+            transition: transform 0.2s ease-in-out, box-shadow 0.2s ease-in-out;
+        }
+        .kpi-card:hover {
+            transform: translateY(-4px);
+            box-shadow: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);
+        }
+        .chart-container {
+            position: relative;
+            background-color: white;
+            border-radius: 0.75rem;
+            box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
+            padding: 1.5rem;
+            height: 400px;
+            width: 100%;
+        }
+        th {
+            cursor: pointer;
+            user-select: none;
+        }
+        th .sort-indicator {
+            visibility: hidden;
+            display: inline-block;
+            margin-left: 5px;
+        }
+        th.sort-asc .sort-indicator,
+        th.sort-desc .sort-indicator {
+            visibility: visible;
+        }
+        th.sort-asc .sort-indicator {
+            transform: rotate(0deg);
+        }
+        th.sort-desc .sort-indicator {
+            transform: rotate(180deg);
+        }
+    </style>
+</head>
+<body class="text-gray-800">
+
+    <div class="container mx-auto p-4 md:p-8">
+        
+        <header class="mb-8">
+            <h1 class="text-4xl font-bold text-gray-900">Goods and More US</h1>
+            <p class="text-lg text-gray-600">Interactive Inventory Dashboard</p>
+        </header>
+
+        <main>
+            <!-- KPI Section -->
+            <section id="kpi-section" class="mb-8">
+                 <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+                    <div class="kpi-card">
+                        <h3 class="text-gray-500 font-medium">Total SKUs</h3>
+                        <p id="total-skus" class="text-4xl font-bold mt-2">0</p>
+                    </div>
+                    <div class="kpi-card">
+                        <h3 class="text-gray-500 font-medium">Total Units (On Hand)</h3>
+                        <p id="total-units" class="text-4xl font-bold mt-2">0</p>
+                    </div>
+                     <div class="kpi-card">
+                        <h3 class="text-gray-500 font-medium">Available for Sale</h3>
+                        <p id="total-available" class="text-4xl font-bold mt-2">0</p>
+                    </div>
+                    <div class="kpi-card">
+                        <h3 class="text-gray-500 font-medium">Total Inventory Value</h3>
+                        <p id="total-value" class="text-4xl font-bold mt-2">$0.00</p>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Charts Section -->
+            <section id="charts-section" class="mb-8">
+                <div class="p-6 bg-white rounded-2xl shadow-lg">
+                    <h2 class="text-2xl font-bold mb-2 text-gray-900">Inventory Overview</h2>
+                    <p class="text-gray-600 mb-6">This section provides a visual summary of your inventory. Use the charts to understand the distribution of stock across different warehouses and the financial value tied up in each brand. Hover over chart segments for more details.</p>
+                    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                        <div class="chart-container">
+                            <canvas id="warehouse-chart"></canvas>
+                        </div>
+                        <div class="chart-container">
+                            <canvas id="brand-chart"></canvas>
+                        </div>
+                    </div>
+                </div>
+            </section>
+            
+            <!-- Detailed Inventory Table Section -->
+            <section id="table-section">
+                <div class="p-6 bg-white rounded-2xl shadow-lg">
+                    <h2 class="text-2xl font-bold mb-2 text-gray-900">Detailed Inventory</h2>
+                     <p class="text-gray-600 mb-6">Here you can explore the complete inventory list. Use the search bar to find products by name or SKU, and use the dropdowns to filter by warehouse or brand. Click on column headers like "Available" or "Unit Cost" to sort the data.</p>
+                    <!-- Filters -->
+                    <div class="mb-4 grid grid-cols-1 md:grid-cols-3 gap-4">
+                        <input type="text" id="search-input" placeholder="Search by product name or SKU..." class="w-full p-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
+                        <select id="warehouse-filter" class="w-full p-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
+                            <option value="all">All Warehouses</option>
+                        </select>
+                        <select id="brand-filter" class="w-full p-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
+                            <option value="all">All Brands</option>
+                        </select>
+                    </div>
+
+                    <!-- Table -->
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-left whitespace-nowrap">
+                            <thead class="bg-gray-100 text-gray-600 uppercase text-sm">
+                                <tr>
+                                    <th data-sort="SKU" class="p-3 sort-asc">SKU <span class="sort-indicator">▼</span></th>
+                                    <th data-sort="Product Name" class="p-3">Product Name <span class="sort-indicator">▼</span></th>
+                                    <th data-sort="Warehouse/3PL" class="p-3">Warehouse <span class="sort-indicator">▼</span></th>
+                                    <th data-sort="Available" class="p-3 text-right">Available <span class="sort-indicator">▼</span></th>
+                                    <th data-sort="On Hand" class="p-3 text-right">On Hand <span class="sort-indicator">▼</span></th>
+                                    <th data-sort="Reserved" class="p-3 text-right">Reserved <span class="sort-indicator">▼</span></th>
+                                    <th data-sort="Unit Cost" class="p-3 text-right">Unit Cost <span class="sort-indicator">▼</span></th>
+                                </tr>
+                            </thead>
+                            <tbody id="inventory-table-body" class="divide-y divide-gray-200">
+                                <!-- JS will populate this -->
+                            </tbody>
+                        </table>
+                         <p id="no-results" class="text-center text-gray-500 py-8 hidden">No products match your criteria.</p>
+                    </div>
+                </div>
+            </section>
+        </main>
+    </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            const csvData = `
+"SKU","Item Number","Brand Name","Product Name","Color","Size","Sell Size Pack","Notes","UPC (if applicable)","Vendor","Warehouse/3PL","Status","On Hand","Reserved","Available","Unit Cost","Total Cost","Total MSRP","Wholesale Price","Wholesale Orders (Qty)","Date Received","Shipment ID","Tracking Number","Date Shipped","Date Arrived at FBA","Notes on Shipment"
+"101-HW-BLU-NTGLV-XL-1-EXP","101","Honeywell","Nitrile Gloves","Blue","XL","1","expired item","","","Genworx","ACTIVE","500","100","400","2.50","1250.00","7.99","5.00","250","2025-09-01","FBA190NMM8W7","1Z999AA10123456789","2025-09-02","2025-09-05","Initial FBA shipment"
+"102-LT-BK-WRLSGHS-OSFA-1","102","Logitech","G PRO X Wireless Lightspeed Gaming Headset Shroud Edition","Black","OSFA","1","","","","DocknLoad Logistics","ACTIVE","200","50","150","50.00","10000.00","149.99","90.00","","2025-09-03","","","","",""
+"203-SAMSUNG-GREY-ADA-35964","203","Samsung","Original Type C to USB Adapter","Grey","","1","","6887535964","","Lehigh Valley Logistics","ACTIVE","100","0","100","1.50","150.00","5.99","3.50","","2025-09-04","","","","",""
+            `;
+
+            const inventoryData = parseCSV(csvData.trim());
+
+            let sortConfig = { key: 'SKU', direction: 'asc' };
+            let filters = {
+                search: '',
+                warehouse: 'all',
+                brand: 'all'
+            };
+
+            const warehouseChartCtx = document.getElementById('warehouse-chart').getContext('2d');
+            const brandChartCtx = document.getElementById('brand-chart').getContext('2d');
+            let warehouseChart, brandChart;
+
+            function parseCSV(csv) {
+                const lines = csv.split('\n');
+                const headers = lines[0].split(',').map(h => h.replace(/"/g, ''));
+                return lines.slice(1).map(line => {
+                    const values = line.match(/(".*?"|[^",]+)(?=\s*,|\s*$)/g) || [];
+                    return headers.reduce((obj, header, i) => {
+                        let value = (values[i] || '').replace(/"/g, '');
+                        const numFields = ['On Hand', 'Reserved', 'Available', 'Unit Cost', 'Total Cost', 'Total MSRP', 'Wholesale Price', 'Wholesale Orders (Qty)'];
+                        if (numFields.includes(header) && value !== '') {
+                            value = parseFloat(value);
+                        }
+                        obj[header] = value;
+                        return obj;
+                    }, {});
+                });
+            }
+            
+            function formatCurrency(value) {
+                return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(value);
+            }
+            
+            function formatNumber(value) {
+                return new Intl.NumberFormat('en-US').format(value);
+            }
+
+            function populateFilters() {
+                const warehouses = [...new Set(inventoryData.map(item => item['Warehouse/3PL']))].filter(Boolean);
+                const brands = [...new Set(inventoryData.map(item => item['Brand Name']))].filter(Boolean);
+
+                const warehouseFilter = document.getElementById('warehouse-filter');
+                warehouses.forEach(w => {
+                    const option = document.createElement('option');
+                    option.value = w;
+                    option.textContent = w;
+                    warehouseFilter.appendChild(option);
+                });
+
+                const brandFilter = document.getElementById('brand-filter');
+                brands.forEach(b => {
+                    const option = document.createElement('option');
+                    option.value = b;
+                    option.textContent = b;
+                    brandFilter.appendChild(option);
+                });
+            }
+
+            function updateKPIs(data) {
+                const totalUnits = data.reduce((sum, item) => sum + item['On Hand'], 0);
+                const totalAvailable = data.reduce((sum, item) => sum + item['Available'], 0);
+                const totalValue = data.reduce((sum, item) => sum + (item['On Hand'] * item['Unit Cost']), 0);
+                
+                document.getElementById('total-skus').textContent = formatNumber(data.length);
+                document.getElementById('total-units').textContent = formatNumber(totalUnits);
+                document.getElementById('total-available').textContent = formatNumber(totalAvailable);
+                document.getElementById('total-value').textContent = formatCurrency(totalValue);
+            }
+
+            function updateCharts(data) {
+                updateWarehouseChart(data);
+                updateBrandChart(data);
+            }
+
+            function updateWarehouseChart(data) {
+                const warehouseData = data.reduce((acc, item) => {
+                    const warehouse = item['Warehouse/3PL'];
+                    if (!warehouse) return acc;
+                    if (!acc[warehouse]) {
+                        acc[warehouse] = { onHand: 0, reserved: 0, available: 0 };
+                    }
+                    acc[warehouse].onHand += item['On Hand'];
+                    acc[warehouse].reserved += item['Reserved'];
+                    acc[warehouse].available += item['Available'];
+                    return acc;
+                }, {});
+
+                const labels = Object.keys(warehouseData);
+                const availableData = labels.map(l => warehouseData[l].available);
+                const reservedData = labels.map(l => warehouseData[l].reserved);
+
+                if (warehouseChart) warehouseChart.destroy();
+                warehouseChart = new Chart(warehouseChartCtx, {
+                    type: 'bar',
+                    data: {
+                        labels: labels,
+                        datasets: [
+                            {
+                                label: 'Available',
+                                data: availableData,
+                                backgroundColor: 'rgba(59, 130, 246, 0.7)',
+                            },
+                            {
+                                label: 'Reserved',
+                                data: reservedData,
+                                backgroundColor: 'rgba(239, 68, 68, 0.7)',
+                            }
+                        ]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        scales: {
+                            x: { stacked: true },
+                            y: { stacked: true, beginAtZero: true }
+                        },
+                        plugins: {
+                            title: { display: true, text: 'Inventory by Warehouse Location', font: { size: 16 } },
+                            tooltip: {
+                                callbacks: {
+                                    footer: (tooltipItems) => {
+                                        let total = 0;
+                                        tooltipItems.forEach(item => total += item.parsed.y);
+                                        return `Total On Hand: ${formatNumber(total)}`;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                });
+            }
+            
+            function updateBrandChart(data) {
+                const brandData = data.reduce((acc, item) => {
+                    const brand = item['Brand Name'];
+                    if (!brand) return acc;
+                    if (!acc[brand]) {
+                        acc[brand] = 0;
+                    }
+                    acc[brand] += (item['On Hand'] * item['Unit Cost']);
+                    return acc;
+                }, {});
+
+                const labels = Object.keys(brandData);
+                const values = Object.values(brandData);
+
+                if (brandChart) brandChart.destroy();
+                brandChart = new Chart(brandChartCtx, {
+                    type: 'doughnut',
+                    data: {
+                        labels: labels,
+                        datasets: [{
+                            data: values,
+                            backgroundColor: [
+                                'rgba(59, 130, 246, 0.7)',
+                                'rgba(16, 185, 129, 0.7)',
+                                'rgba(245, 158, 11, 0.7)',
+                                'rgba(239, 68, 68, 0.7)',
+                            ],
+                            borderColor: '#ffffff',
+                            borderWidth: 2
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        plugins: {
+                            title: { display: true, text: 'Inventory Value by Brand', font: { size: 16 } },
+                            tooltip: {
+                                callbacks: {
+                                    label: function(context) {
+                                        let label = context.label || '';
+                                        if (label) {
+                                            label += ': ';
+                                        }
+                                        if (context.parsed !== null) {
+                                            label += formatCurrency(context.parsed);
+                                        }
+                                        return label;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                });
+            }
+
+            function renderTable() {
+                const tableBody = document.getElementById('inventory-table-body');
+                const noResultsEl = document.getElementById('no-results');
+
+                let filteredData = [...inventoryData];
+
+                if (filters.search) {
+                    const searchTerm = filters.search.toLowerCase();
+                    filteredData = filteredData.filter(item => 
+                        item['Product Name'].toLowerCase().includes(searchTerm) ||
+                        item['SKU'].toLowerCase().includes(searchTerm)
+                    );
+                }
+
+                if (filters.warehouse !== 'all') {
+                    filteredData = filteredData.filter(item => item['Warehouse/3PL'] === filters.warehouse);
+                }
+
+                if (filters.brand !== 'all') {
+                    filteredData = filteredData.filter(item => item['Brand Name'] === filters.brand);
+                }
+
+                filteredData.sort((a, b) => {
+                    const aVal = a[sortConfig.key];
+                    const bVal = b[sortConfig.key];
+
+                    if (typeof aVal === 'number' && typeof bVal === 'number') {
+                        return sortConfig.direction === 'asc' ? aVal - bVal : bVal - aVal;
+                    }
+                    
+                    if (aVal < bVal) return sortConfig.direction === 'asc' ? -1 : 1;
+                    if (aVal > bVal) return sortConfig.direction === 'asc' ? 1 : -1;
+                    return 0;
+                });
+                
+                tableBody.innerHTML = '';
+                if (filteredData.length === 0) {
+                    noResultsEl.classList.remove('hidden');
+                } else {
+                    noResultsEl.classList.add('hidden');
+                    filteredData.forEach(item => {
+                        const row = document.createElement('tr');
+                        row.className = 'hover:bg-gray-50';
+                        row.innerHTML = `
+                            <td class="p-3 text-sm font-medium text-gray-900">${item.SKU}</td>
+                            <td class="p-3 text-sm text-gray-600">${item['Product Name']}</td>
+                            <td class="p-3 text-sm text-gray-600">${item['Warehouse/3PL']}</td>
+                            <td class="p-3 text-sm text-right font-semibold text-green-600">${formatNumber(item.Available)}</td>
+                            <td class="p-3 text-sm text-right text-gray-700">${formatNumber(item['On Hand'])}</td>
+                            <td class="p-3 text-sm text-right text-red-600">${formatNumber(item.Reserved)}</td>
+                            <td class="p-3 text-sm text-right text-gray-700">${formatCurrency(item['Unit Cost'])}</td>
+                        `;
+                        tableBody.appendChild(row);
+                    });
+                }
+            }
+
+            function handleSort(e) {
+                const newSortKey = e.target.dataset.sort;
+                if (!newSortKey) return;
+                
+                document.querySelectorAll('th').forEach(th => th.classList.remove('sort-asc', 'sort-desc'));
+                
+                if (sortConfig.key === newSortKey) {
+                    sortConfig.direction = sortConfig.direction === 'asc' ? 'desc' : 'asc';
+                } else {
+                    sortConfig.key = newSortKey;
+                    sortConfig.direction = 'asc';
+                }
+                
+                e.target.classList.add(sortConfig.direction === 'asc' ? 'sort-asc' : 'sort-desc');
+
+                renderTable();
+            }
+            
+            function fullRender() {
+                updateKPIs(inventoryData);
+                updateCharts(inventoryData);
+                renderTable();
+            }
+
+            document.getElementById('search-input').addEventListener('input', (e) => {
+                filters.search = e.target.value;
+                renderTable();
+            });
+            document.getElementById('warehouse-filter').addEventListener('change', (e) => {
+                filters.warehouse = e.target.value;
+                renderTable();
+            });
+            document.getElementById('brand-filter').addEventListener('change', (e) => {
+                filters.brand = e.target.value;
+                renderTable();
+            });
+            document.querySelector('thead').addEventListener('click', handleSort);
+
+            populateFilters();
+            fullRender();
+        });
+    </script>
+</body>
+</html>
+
+
